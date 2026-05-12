@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FAST Flex Feedback</title>
+    <link rel="stylesheet" href="popup.css">
+</head>
+
+<body>
+    <div class="container">
+        <header>
+            <h2>FAST Feedback</h2>
+            <div class="status-badge" id="statusBadge">Idle</div>
+        </header>
+
+        <!-- Configuration Settings -->
+        <div class="settings-panel">
+            <div class="setting-row">
+                <label for="ratingMode">Rating Mode</label>
+                <select id="ratingMode" class="input-modern">
+                    <option value="highest">Highest Rating</option>
+                    <option value="medium">Medium Rating</option>
+                    <option value="random">Random Realistic</option>
+                </select>
+            </div>
+
+            <div class="setting-row">
+                <label for="speedMode">Interaction Speed</label>
+                <select id="speedMode" class="input-modern">
+                    <option value="slow">Slow & Careful</option>
+                    <option value="natural" selected>Natural</option>
+                    <option value="fast">Fast</option>
+                </select>
+            </div>
+
+            <div class="setting-row multi-col">
+                <label for="submitDelayInput">Delay (<span id="delayLabel">2</span>s)</label>
+                <input type="range" id="submitDelayInput" min="0" max="10" value="2" class="slider-modern">
+            </div>
+
+            <div class="setting-row switches">
+                <label class="switch-label">
+                    <span>Auto-Submit & Next</span>
+                    <input type="checkbox" id="autoSubmitCheck">
+                    <span class="toggle"></span>
+                </label>
+            </div>
+
+            <div class="setting-row switches">
+                <label class="switch-label">
+                    <span>Dry Run (Log Only)</span>
+                    <input type="checkbox" id="dryRunCheck">
+                    <span class="toggle"></span>
+                </label>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button id="startBtn" class="btn btn-primary">Start Engine</button>
+            <button id="stopBtn" class="btn btn-danger" disabled>Emergency Stop</button>
+            <button id="openGpaPreviewBtn" class="btn btn-secondary">Open GPA Preview</button>
+        </div>
+
+        <div class="footer-status">
+            <span id="statusText">Ready to start.</span>
+        </div>
+    </div>
+
+    <script src="popup.js"></script>
+</body>
+
+</html>

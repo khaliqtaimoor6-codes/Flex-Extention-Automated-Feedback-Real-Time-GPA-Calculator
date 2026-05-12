@@ -1,0 +1,142 @@
+/**
+ * styles/charts.css
+ * 
+ * Purpose: Provides smooth, GPU-accelerated CSS animations and dark-mode styling 
+ * for the natively generated SVG GPA charts, keeping the extension extremely lightweight.
+ */
+
+/* Chart Container */
+.ff-chart-wrapper {
+    position: relative;
+    width: 100%;
+    /* Keep aspect ratio roughly 2:1 */
+    aspect-ratio: 2 / 1; 
+    min-height: 250px;
+    background-color: #27272a;
+    border-radius: 8px;
+    border: 1px solid #3f3f46;
+    padding: 16px;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+/* SVG Base */
+.ff-chart-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
+}
+
+/* Grid Lines */
+.ff-chart-grid-line {
+    stroke: #3f3f46;
+    stroke-width: 1;
+    stroke-dasharray: 4, 4;
+}
+
+/* Axis text */
+.ff-chart-text {
+    fill: #a1a1aa;
+    font-size: 12px;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    user-select: none;
+}
+
+/* Data Line Paths */
+.ff-chart-path {
+    fill: none;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    /* Animation setup */
+    stroke-dasharray: 3000;
+    stroke-dashoffset: 3000;
+    animation: drawPath 1.2s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+}
+
+/* Specific Line Styles */
+.ff-path-cgpa {
+    stroke: #10b981; /* Emerald */
+}
+
+.ff-path-sgpa {
+    stroke: #3b82f6; /* Blue */
+}
+
+.ff-path-projected {
+    stroke: #8b5cf6; /* Light Blue */
+    stroke-dasharray: 6, 6; 
+    /* Dotted projected lines don't get the same continuous draw path animation cleanly using simple CSS, 
+       so we animate opacity instead for projected segments */
+    animation: fadeInPath 1.2s ease-in forwards;
+}
+
+/* Data Points (Dots) */
+.ff-chart-point {
+    transition: r 0.2s ease, stroke-width 0.2s ease;
+    cursor: pointer;
+    /* Pop in animation */
+    opacity: 0;
+    transform-origin: center;
+    animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+
+.ff-chart-point:hover {
+    r: 6;
+    stroke-width: 3;
+    stroke: #ffffff;
+}
+
+/* Keyframes */
+@keyframes drawPath {
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+
+@keyframes fadeInPath {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes popIn {
+    0% { transform: scale(0); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+/* Custom Tooltip */
+.ff-chart-tooltip {
+    position: absolute;
+    background: rgba(24, 24, 27, 0.95);
+    border: 1px solid #52525b;
+    color: #f8fafc;
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s ease, transform 0.1s ease;
+    transform: translate(-50%, -100%);
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+    z-index: 100;
+    backdrop-filter: blur(4px);
+    white-space: nowrap;
+}
+
+.ff-chart-tooltip.visible {
+    opacity: 1;
+}
+
+.ff-tooltip-title {
+    font-weight: 600;
+    color: #a1a1aa;
+    margin-bottom: 4px;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+}
+
+.ff-tooltip-value {
+    font-weight: bold;
+    color: #10b981;
+}
