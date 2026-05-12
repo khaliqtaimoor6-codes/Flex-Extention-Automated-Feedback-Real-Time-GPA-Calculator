@@ -86,6 +86,8 @@
     // REVISED: Extract courses from semester containers, ensuring the LAST one is treated as current.
     // This fixes the bug where courses from the FIRST semester were being shown instead of the LAST.
     function parseTranscriptTable(table) {
+        console.log('[GPA Scanner] parseTranscriptTable() called with table:', table);
+        
         var result = { semesters: [], cgpa: 0.0, totalCredits: 0 };
 
         // STEP 1: Find all semester containers (wrapper elements that contain a semester's courses)
@@ -270,18 +272,31 @@
     }
 
     function locateTranscriptTable() {
+        console.log('[GPA Scanner] Searching for transcript table with selectors: #transcriptTable, .transcript-table, table.table-striped.table-bordered, table');
+        
         return waitForElements(
             ['#transcriptTable', '.transcript-table', 'table.table-striped.table-bordered', 'table'],
             SCAN_TIMEOUT_MS
         ).then(function (tables) {
-            if (!tables || tables.length === 0) return null;
+            console.log('[GPA Scanner] Found ' + (tables ? tables.length : 0) + ' tables');
+            
+            if (!tables || tables.length === 0) {
+                console.warn('[GPA Scanner] No tables found at all on this page');
+                return null;
+            }
+            
             for (var i = 0; i < tables.length; i++) {
                 var txt = safeGetText(tables[i]).toLowerCase();
+                console.log('[GPA Scanner] Table ' + i + ': ' + txt.substring(0, 100) + '...');
+                
                 if (txt.indexOf('course') !== -1 &&
                     (txt.indexOf('cr. hrs') !== -1 || txt.indexOf('credit') !== -1 || txt.indexOf('grade') !== -1)) {
+                    console.log('[GPA Scanner] ✓ Table ' + i + ' matches transcript table pattern');
                     return tables[i];
                 }
             }
+            
+            console.warn('[GPA Scanner] No table matched transcript pattern (needs: course + (cr.hrs OR credit OR grade))');
             return null;
         });
     }
@@ -291,7 +306,9 @@
         try {
             var sems = (snapshot.transcript && snapshot.transcript.semesters) || [];
             var grades = sems.map(function (s) {
-                return s.name + ':' + (s.courses || []).map(function (c) {
+                // Handle both .courses and alternative property names
+                var courses = s.courses || s.subjects || s.rows || s.entries || [];
+                return s.name + ':' + courses.map(function (c) {
                     return c.code + '=' + c.grade;
                 }).join(',');
             }).join('|');
@@ -301,13 +318,22 @@
 
     // ── Core scan-and-store ──────────────────────────────────────────────────
     async function captureAndStoreSnapshot() {
+        console.log('[GPA Scanner] captureAndStoreSnapshot() called');
+        
         var table = await locateTranscriptTable();
         if (!table) {
+            console.warn('[GPA Scanner] No transcript table found on this page');
             return { ok: false, reason: 'No transcript table found on this page.' };
         }
 
+        console.log('[GPA Scanner] Transcript table found:', table);
+
         var parsed          = parseTranscriptTable(table);
+        console.log('[GPA Scanner] Parsed transcript:', parsed);
+        console.log('[GPA Scanner] Parsed semesters:', parsed.semesters);
+        
         var currentSemester = detectCurrentSemester(parsed.semesters);
+        console.log('[GPA Scanner] Detected current semester:', currentSemester);
 
         var snapshot = {
             sourceUrl:       location.href,
@@ -316,12 +342,16 @@
             currentSemester: currentSemester
         };
 
+        console.log('[GPA Scanner] Snapshot to be stored:', snapshot);
+
         var hash = snapshotHash(snapshot);
         var dataChanged = (hash !== lastSnapshotHash);
         lastSnapshotHash = hash;
 
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+            console.log('[GPA Scanner] Storing snapshot to chrome.storage.local with key:', GPA_SNAPSHOT_KEY);
             await chrome.storage.local.set({ [GPA_SNAPSHOT_KEY]: snapshot });
+            console.log('[GPA Scanner] ✓ Snapshot stored successfully');
 
             // ── Notify the preview page (and background) only when data changed ──
             if (dataChanged) {
@@ -337,8 +367,8 @@
             }
         }
 
-        var currentCourseCount = currentSemester ? currentSemester.courses.length : 0;
-        var inProgressCount    = currentSemester
+        var currentCourseCount = currentSemester && currentSemester.courses ? currentSemester.courses.length : 0;
+        var inProgressCount    = currentSemester && currentSemester.courses
             ? currentSemester.courses.filter(function (c) { return c.grade === 'N/A'; }).length
             : 0;
 
@@ -349,6 +379,9 @@
             '| In-progress:', inProgressCount + '/' + currentCourseCount,
             '| CGPA:', parsed.cgpa
         );
+        
+        console.log('[GPA Scanner] Final snapshot.currentSemester:', currentSemester);
+        console.log('[GPA Scanner] Snapshot about to be stored:', snapshot);
 
         return {
             ok:              true,
@@ -424,15 +457,34 @@
 
     // ── Bootstrap ────────────────────────────────────────────────────────────
     console.log('[GPA Scanner] Initialising live scanner…');
-    captureAndStoreSnapshot()
-        .then(function () {
-            startLiveWatcher();
-            startPeriodicRescan();
-        })
-        .catch(function (e) {
-            console.warn('[GPA Scanner] Initial scan failed:', e);
-            startLiveWatcher();
-            startPeriodicRescan();
-        });
+    
+    // Retry mechanism: Try to scan multiple times in case table isn't ready yet
+    async function bootstrapWithRetry() {
+        var maxRetries = 5;
+        var retryDelay = 2000; // 2 seconds between retries
+        
+        for (var attempt = 1; attempt <= maxRetries; attempt++) {
+            try {
+                console.log('[GPA Scanner] Scan attempt ' + attempt + '/' + maxRetries);
+                await captureAndStoreSnapshot();
+                console.log('[GPA Scanner] ✓ Scan successful on attempt ' + attempt);
+                break; // Success, exit retry loop
+            } catch (e) {
+                console.warn('[GPA Scanner] Scan attempt ' + attempt + ' failed:', e);
+                if (attempt < maxRetries) {
+                    console.log('[GPA Scanner] Retrying in ' + retryDelay + 'ms...');
+                    await new Promise(function(resolve) { setTimeout(resolve, retryDelay); });
+                } else {
+                    console.error('[GPA Scanner] All ' + maxRetries + ' scan attempts failed. Proceeding with watchers only.');
+                }
+            }
+        }
+        
+        // Start live watchers regardless of success
+        startLiveWatcher();
+        startPeriodicRescan();
+    }
+    
+    bootstrapWithRetry();
 
 })();

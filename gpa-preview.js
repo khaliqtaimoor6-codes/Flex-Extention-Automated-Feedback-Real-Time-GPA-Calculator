@@ -77,8 +77,27 @@ function gradeForCourse(course) {
 
 // ── Build current-semester course list with estimated grades applied ───────────
 function buildCurrentCourses() {
-    if (!state.currentSemester) return [];
-    return state.currentSemester.courses.map(c => ({
+    if (!state.currentSemester) {
+        console.log("[GPA Preview] No current semester set");
+        return [];
+    }
+    
+    // Handle both .courses and potential alternative property names
+    const coursesList = state.currentSemester.courses 
+        || state.currentSemester.subjects 
+        || state.currentSemester.rows 
+        || state.currentSemester.entries
+        || state.currentSemester.records
+        || [];
+    
+    console.log("[GPA Preview] Current semester courses list:", coursesList);
+    
+    if (!Array.isArray(coursesList)) {
+        console.warn("[GPA Preview] Courses list is not an array:", coursesList);
+        return [];
+    }
+    
+    return coursesList.map(c => ({
         ...c,
         grade: gradeForCourse(c)
     }));
@@ -86,7 +105,9 @@ function buildCurrentCourses() {
 
 // ── Collect ALL historical flat courses (excluding current semester) ───────────
 function buildHistoricalFlat() {
-    return state.historicalSemesters.flatMap(s => s.courses || []);
+    return state.historicalSemesters.flatMap(s => 
+        s.courses || s.subjects || s.rows || s.entries || s.records || []
+    );
 }
 
 // ── CGPA calculation ──────────────────────────────────────────────────────────
@@ -106,7 +127,14 @@ function calcCurrentSemesterGpa() {
 function renderStats() {
     const projCgpa = calcProjectedCgpa();
     const semGpa   = calcCurrentSemesterGpa();
-    const semCredits = (state.currentSemester?.courses || []).reduce((s, c) => s + (c.credits || 0), 0);
+    
+    // Safely access courses
+    const currentCourses = state.currentSemester?.courses 
+        || state.currentSemester?.subjects 
+        || state.currentSemester?.rows 
+        || [];
+    
+    const semCredits = currentCourses.reduce((s, c) => s + (c.credits || 0), 0);
     const officialCgpa = state.officialCgpa;
 
     const delta = projCgpa - officialCgpa;
@@ -177,7 +205,14 @@ function renderCourseTable() {
     const wrap = dom.courseTableWrap();
     if (!wrap) return;
 
-    if (!state.currentSemester || !state.currentSemester.courses.length) {
+    // Safely get courses from currentSemester
+    const currentCourses = state.currentSemester?.courses 
+        || state.currentSemester?.subjects 
+        || state.currentSemester?.rows 
+        || [];
+
+    if (!state.currentSemester || !Array.isArray(currentCourses) || currentCourses.length === 0) {
+        console.log("[GPA Preview] No courses found. CurrentSemester:", state.currentSemester);
         wrap.innerHTML = `
             <div class="empty-state">
                 <div class="empty-icon">📋</div>
@@ -187,7 +222,7 @@ function renderCourseTable() {
         return;
     }
 
-    const courses = state.currentSemester.courses;
+    const courses = currentCourses;
     const semLabel = dom.currentSemLabel();
     if (semLabel) semLabel.textContent = `— ${state.currentSemester.name}`;
 
@@ -446,9 +481,11 @@ function renderAll() {
 
 // ── Bootstrap ─────────────────────────────────────────────────────────────────
 async function bootstrap() {
+    console.log('[GPA Preview] Bootstrap starting...');
     try {
         // Try to initialize storage (in case we're in the extension context)
         if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+            console.log('[GPA Preview] chrome.storage.local available');
             await initializeStorage();
 
             const [savedGrades, stored] = await Promise.all([
@@ -456,14 +493,36 @@ async function bootstrap() {
                 chrome.storage.local.get([SNAPSHOT_KEY])
             ]);
 
+            console.log('[GPA Preview] Stored data from chrome.storage.local:', stored);
+            console.log('[GPA Preview] SNAPSHOT_KEY used:', SNAPSHOT_KEY);
+
             state.estimatedGrades = { ...savedGrades };
 
             const snapshot = stored?.[SNAPSHOT_KEY];
+            
+            console.log('[GPA Preview] Retrieved snapshot:', snapshot);
+            
+            // Check if snapshot is stale (older than 24 hours)
+            if (snapshot?.capturedAt) {
+                const captureTime = new Date(snapshot.capturedAt).getTime();
+                const now = Date.now();
+                const ageMs = now - captureTime;
+                const hours = Math.floor(ageMs / (1000 * 60 * 60));
+                console.log('[GPA Preview] Snapshot age:', hours + ' hours');
+                
+                if (hours > 24) {
+                    console.warn('[GPA Preview] ⚠️ Snapshot is ' + hours + ' hours old - may be stale');
+                }
+            }
 
             if (snapshot?.transcript) {
+                console.log('[GPA Preview] ✓ Valid snapshot found in storage');
                 state.snapshot     = snapshot;
                 const transcript   = snapshot.transcript;
                 const allSemesters = transcript.semesters || [];
+                
+                console.log('[GPA Preview] All semesters from snapshot:', allSemesters);
+                console.log('[GPA Preview] snapshot.currentSemester:', snapshot.currentSemester);
 
                 // CRITICAL FIX: Use the currentSemester directly from snapshot.
                 // It was already selected by gpaScanner.js based on DOM order (last = latest).
@@ -493,10 +552,15 @@ async function bootstrap() {
 
             } else {
                 // No snapshot — use fallback demo data
+                console.log('[GPA Preview] ✗ NO SNAPSHOT IN STORAGE. This means:');
+                console.log('[GPA Preview]   • gpaScanner.js has not run yet, OR');
+                console.log('[GPA Preview]   • You have not visited the FAST FLEX transcript page yet, OR');
+                console.log('[GPA Preview]   • Storage was cleared');
                 loadFallback('No portal snapshot found. Showing demo data. Open the transcript page first.');
             }
 
         } else {
+            console.log('[GPA Preview] chrome.storage.local is NOT available');
             loadFallback('Extension storage unavailable. Showing demo data.');
         }
 
@@ -510,47 +574,35 @@ async function bootstrap() {
 
 // ── Fallback demo data ─────────────────────────────────────────────────────────
 function loadFallback(msg) {
-    state.officialCgpa = 3.12;
-    state.totalHistoricalCredits = 57;
-    state.historicalSemesters = [
-        {
-            name: 'Fall 2023',
-            courses: [
-                { code: 'CS201', title: 'Data Structures', credits: 4, grade: 'A' },
-                { code: 'MTH201', title: 'Calculus II', credits: 3, grade: 'B+' },
-                { code: 'ENG201', title: 'Technical Writing', credits: 2, grade: 'A-' },
-            ]
-        },
-        {
-            name: 'Spring 2024',
-            courses: [
-                { code: 'CS301', title: 'Algorithms', credits: 3, grade: 'B' },
-                { code: 'CS311', title: 'Database Systems', credits: 3, grade: 'A-' },
-                { code: 'MTH301', title: 'Linear Algebra', credits: 3, grade: 'C+' },
-            ]
-        },
-        {
-            name: 'Fall 2024',
-            courses: [
-                { code: 'CS401', title: 'Operating Systems', credits: 3, grade: 'B+' },
-                { code: 'CS421', title: 'Computer Networks', credits: 3, grade: 'B' },
-                { code: 'CS431', title: 'AI & Machine Learning', credits: 3, grade: 'A' },
-            ]
-        }
-    ];
-    state.currentSemester = {
-        name: 'Spring 2025',
-        courses: [
-            { code: 'CS461', title: 'Software Engineering', credits: 3, grade: 'N/A' },
-            { code: 'CS471', title: 'Computer Architecture', credits: 3, grade: 'N/A' },
-            { code: 'CS481', title: 'Information Security', credits: 3, grade: 'N/A' },
-            { code: 'HUM401', title: 'Professional Ethics', credits: 2, grade: 'N/A' },
-        ]
-    };
-
+    console.warn('[GPA Preview] LOADING FALLBACK - THIS IS DEMO DATA, NOT REAL TRANSCRIPT DATA');
+    console.warn('[GPA Preview] Fallback reason:', msg);
+    
+    // IMPORTANT: Show clear error state instead of silently loading fake data
     const subtitle = dom.pageSubtitle();
-    if (subtitle) subtitle.textContent = 'Demo mode — ' + msg;
-    setFooter(msg, 'warn');
+    if (subtitle) {
+        subtitle.innerHTML = '🚨 ERROR: Cannot load transcript data';
+    }
+    
+    setFooter('❌ ' + msg + ' — NO REAL DATA LOADED', 'error');
+    
+    // Show a clear error message in the course table
+    const wrap = dom.courseTableWrap();
+    if (wrap) {
+        wrap.innerHTML = `
+            <div class="empty-state" style="color: red; padding: 30px; text-align: center; background: #ffe0e0; border: 2px solid red; border-radius: 8px;">
+                <div class="empty-icon" style="font-size: 48px; margin-bottom: 10px;">❌</div>
+                <div class="empty-title" style="color: darkred; font-size: 18px; font-weight: bold;">NO TRANSCRIPT DATA FOUND</div>
+                <div class="empty-hint" style="color: darkred; margin-top: 15px; font-size: 14px;">
+                    <strong>This is NOT real data.</strong><br><br>
+                    To load your real transcript:<br>
+                    1. Open the FAST FLEX portal<br>
+                    2. Navigate to your transcript page<br>
+                    3. Wait for the page to load completely<br>
+                    4. Then open this preview page again<br><br>
+                    <em>Reason: ${msg}</em>
+                </div>
+            </div>`;
+    }
 }
 // ── Live update listener ───────────────────────────────────────────────────────
 // Listens for "gpaSnapshotUpdated" broadcast from background.js (triggered by
